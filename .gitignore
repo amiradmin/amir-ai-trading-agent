@@ -1,0 +1,7 @@
+.venv/
+*.sqlite*
+*.csv
+.env*
+__pycache__/
+.ruff_cache/
+*.ex5
