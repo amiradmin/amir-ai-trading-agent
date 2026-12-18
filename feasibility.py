@@ -198,27 +198,77 @@ class Terminal:
         return number(value)
 
 
-async def collect(api):
-    account = await api.read("get_trading_account_info", {})
-    symbol = match_symbol(await api.read("get_marketwatch_symbols", {"symbol": SYMBOL}))
-    vol = number(
-        field(
-            symbol,
+class BadSnapshot(Unknown):
+    pass
+
+
+def specifications(symbol):
+    aliases = {
+        "volume_min": (
             "volume_min",
             "min_volume",
             "min_lot",
             "lots_min",
             "minimum_volume",
             "symbol_volume_min",
+        ),
+        "tick_size": ("trade_tick_size", "symbol_trade_tick_size", "tick_size"),
+        "bid": ("bid", "symbol_bid"),
+        "ask": ("ask", "symbol_ask"),
+    }
+    values = {}
+    issues = []
+    for label, names in aliases.items():
+        found = []
+        invalid = False
+        for k, v in symbol.items():
+            if key(k) in {key(n) for n in names}:
+                try:
+                    found.append(number(v))
+                except Unknown:
+                    invalid = True
+        # Several terminal builds include both a zero placeholder and the
+        # populated trade field. Never infer lot size or tick size from point.
+        positive = {x for x in found if x > 0}
+        if invalid or any(x < 0 for x in found) or len(positive) > 1:
+            issues.append(label + " invalid or conflicting")
+        elif not positive:
+            issues.append(label + ("=0" if found else " missing"))
+        else:
+            values[label] = positive.pop()
+    if "bid" in values and "ask" in values:
+        if values["bid"] > values["ask"]:
+            issues.append("bid exceeds ask")
+        if values["bid"] <= 10:
+            issues.append("bid outside expected gold range")
+    if issues:
+        detail = ", ".join(f"{k}={v}" for k, v in values.items())
+        raise BadSnapshot(
+            SYMBOL
+            + " | "
+            + ", ".join(issues)
+            + (" | " + detail if detail else "")
+            + " | Check Market Watch and use bash check-account.sh --prepare-snapshot if persistent."
         )
-    )
-    bid = number(field(symbol, "bid"))
-    ask = number(field(symbol, "ask"))
-    tick = number(
-        field(symbol, "tick_size", "trade_tick_size", "symbol_trade_tick_size")
-    )
-    if not 0 < vol or not 0 < tick or not 10 < bid <= ask:
-        raise Unknown("Invalid volume, quote or tick size")
+    return tuple(values[k] for k in ("volume_min", "bid", "ask", "tick_size"))
+
+
+async def market(api):
+    for attempt in range(3):
+        symbol = match_symbol(
+            await api.read("get_marketwatch_symbols", {"symbol": SYMBOL})
+        )
+        try:
+            return symbol, specifications(symbol)
+        except BadSnapshot:
+            if attempt == 2:
+                raise
+            await asyncio.sleep(1)
+
+
+async def collect(api):
+    symbol, (vol, bid, ask, tick) = await market(api)
+    account = await api.read("get_trading_account_info", {})
     point = number(field(symbol, "point", "symbol_point", default=0))
     stops = number(
         field(

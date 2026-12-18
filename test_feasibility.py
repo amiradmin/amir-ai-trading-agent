@@ -103,3 +103,58 @@ class CalcTest(unittest.IsolatedAsyncioTestCase):
                 report({**self.s, key: val})
         with self.assertRaises(Unknown):
             arguments({}, "BUY", 0.01, 123)
+
+
+class MarketTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.quote = dict(
+            symbol="XAUUSD_l",
+            volume_min="0.01",
+            bid=3650,
+            ask=3650.42,
+            tick_size="0.01",
+            login="PRIVATE",
+        )
+
+    def test_fields(self):
+        from feasibility import specifications
+
+        for k in ("volume_min", "bid", "ask", "tick_size"):
+            with self.assertRaises(Unknown) as e:
+                specifications({**self.quote, k: 0})
+            self.assertIn(k + "=0", str(e.exception))
+            self.assertNotIn("PRIVATE", str(e.exception))
+        with self.assertRaisesRegex(Unknown, "bid exceeds ask"):
+            specifications(dict(self.quote, ask=3649))
+
+    def test_aliases(self):
+        from feasibility import specifications
+
+        s = dict(
+            self.quote,
+            tick_size=0,
+            trade_tick_size="0.05",
+            volume_min=0,
+            min_volume=".03",
+        )
+        self.assertEqual(
+            [float(x) for x in specifications(s)], [0.03, 3650, 3650.42, 0.05]
+        )
+        with self.assertRaisesRegex(Unknown, "conflicting"):
+            specifications(dict(s, tick_size=0.01))
+        with self.assertRaisesRegex(Unknown, "tick_size=0"):
+            specifications(dict(s, trade_tick_size=0, point=0.01))
+
+    async def test_retry(self):
+        from unittest.mock import AsyncMock, patch
+        from feasibility import market
+
+        with patch("feasibility.asyncio.sleep", new_callable=AsyncMock):
+            bad = dict(self.quote, ask=0)
+            api = SimpleNamespace(read=AsyncMock(side_effect=[bad, self.quote]))
+            self.assertEqual((await market(api))[0], self.quote)
+            api = SimpleNamespace(read=AsyncMock(return_value=bad), calc=AsyncMock())
+            with self.assertRaisesRegex(Unknown, "ask=0"):
+                await collect(api)
+            self.assertEqual(api.read.await_count, 3)
+            api.calc.assert_not_awaited()

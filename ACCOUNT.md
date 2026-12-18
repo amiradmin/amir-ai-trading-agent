@@ -19,6 +19,7 @@ This runs a separate process inside the existing agent container. It needs no re
 - To include a researched round-trip cost assumption in US cents for the minimum volume, use `bash check-account.sh --extra-cents 1.5` with your own value. The number 1.5 is an example only. Include commissions, slippage, spread widening beyond the snapshot and any expected swap. WITHIN ESTIMATE means only that these arithmetic checks pass. A stop may fill worse than expected. Do not shrink a strategy stop to fit this budget.
 
 ## Fallback if MCP omits specifications
+If the check still reports a missing, zero or conflicting field after three reads, open XAUUSD_l in Market Watch and confirm both prices are updating. The analyzer never substitutes point size for tick size or assumes a lot size. To copy just the source file on Ubuntu, run `bash check-account.sh --prepare-snapshot`. This detects one Wine Scripts directory and refuses to overwrite different code. After a successful copy, start at the compilation step below.
 
 1. In MT5 open File → Open Data Folder. Copy GoldRiskSnapshot.mq5 into MQL5/Scripts. Compile with F7 in MetaEditor and run once on the connected XAUUSD_l chart. Check the Experts tab for a successful save.
 2. Within five minutes run `bash check-account.sh --snapshot`. The helper searches the Wine prefix for GoldRiskSnapshot.json. If necessary set GOLD_SNAPSHOT to its absolute Linux path. The same unit and cost flags may follow --snapshot.
