@@ -223,6 +223,11 @@
           <label>Watching</label>
           <p id="next"></p>
           <small id="method"></small>
+          <details id="explain" style="margin-top:16px">
+            <summary style="cursor:pointer;color:#efc07a">How did the agent decide?</summary>
+            <p id="route"></p>
+            <small id="branch"></small>
+          </details>
         </section>
       </div>
       <div class="grid">
@@ -416,6 +421,12 @@
         $("result").style.color =
           r.event == "CANCELLED" ? "#ff998c" : "#efc07a";
         $("desc").textContent = r.reason;
+        $("route").textContent = r.path ? r.path.join(" → ") : "Trace available on the next new M5 close.";
+        $("branch").textContent = ({
+          breakout: "No pending setup. A new M15 candle closed, so the agent checked both boundaries.",
+          wait: "No pending setup and no new M15 close. The agent skipped both checks.",
+          retest: "A setup was pending. The agent tested this M5 candle against the original boundary."
+        })[r.path?.[1]] || "";
         $("facts").replaceChildren();
         for (let [k, v] of [
           ["M5", x.m5],

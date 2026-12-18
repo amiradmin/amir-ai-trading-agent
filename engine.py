@@ -68,6 +68,7 @@ class State(TypedDict, total=False):
     context: dict
     decision: dict
     estimates: list
+    path: list[str]
 
 
 def observe(s):
@@ -78,6 +79,7 @@ def observe(s):
     window = (m15[:-1] if quarter else m15)[-12:]
     levels = s["fixed"] or [min(x[3] for x in window), max(x[2] for x in window)]
     return {
+        "path": ["observe"],
         "context": dict(
             levels=levels,
             hour=trend(aggregate(bars, 12)),
@@ -86,74 +88,140 @@ def observe(s):
             m5=trend(bars),
             prev=m15[-2][4],
             last=m15[-1][4],
-        )
+        ),
     }
 
 
-def decide(s):
-    t, o, h, l, c = s["bars"][-1]
-    x = s["context"]
-    prev = s["previous"]
-    side = prev.get("pending", "")
-    age = prev.get("age", 0)
-    levels = prev["levels"] if side else x["levels"]
-    low, high = levels
-    event = "WAIT"
-    reason = "Waiting for a fresh M15 close outside the range."
-    if side:
-        age += 1
-        down = side == "lower"
-        level = low if down else high
-        tol = min(0.50, (high - low) / 4)
-        if c >= low if down else c <= high:
-            event = "CANCELLED"
-            reason = f"M5 closed back {'above or at' if down else 'below or at'} {level:.2f}. The breakout failed to hold."
-        elif h >= low - tol and c < o if down else l <= high + tol and c > o:
-            event = "REVIEW SHORT" if down else "REVIEW LONG"
-            reason = f"M5 tested {level:.2f} and closed away from it. Review manually."
-        elif age >= 3:
-            event = "EXPIRED"
-            reason = "No qualifying retest within three M5 candles."
-        else:
-            reason = f"Waiting for the {side} retest. {3 - age} M5 candles left."
-        if event != "WAIT":
-            side = ""
-            age = 0
-    elif x["quarter"] and low < high:
-        if x["prev"] >= low and c < low:
-            side = "lower"
-        elif x["prev"] <= high and c > high:
-            side = "upper"
-        if side:
-            event = "BREAK " + side.upper()
-            reason = f"M15 closed outside the {side} boundary. Watch the next three M5 candles."
+def route(s: State) -> str:
+    """A pending setup takes priority, even at a new quarter hour."""
+    if s["previous"].get("pending"):
+        return "retest"
+    if s["context"]["quarter"]:
+        return "breakout"
+    return "wait"
+
+
+def outcome(s, branch, levels, event, reason, pending="", age=0):
     return {
         "decision": dict(
-            time=t,
-            close=c,
+            time=s["bars"][-1][0],
+            close=s["bars"][-1][4],
             event=event,
             reason=reason,
-            pending=side,
+            pending=pending,
             age=age,
             levels=levels,
-        )
+        ),
+        "path": s["path"] + [branch],
     }
+
+
+def wait(s):
+    return outcome(
+        s,
+        "wait",
+        s["context"]["levels"],
+        "WAIT",
+        "Waiting for a fresh M15 close outside the range.",
+    )
+
+
+def breakout(s):
+    x = s["context"]
+    low, high = x["levels"]
+    side = ""
+    if low < high:
+        if x["prev"] >= low and x["last"] < low:
+            side = "lower"
+        elif x["prev"] <= high and x["last"] > high:
+            side = "upper"
+    if not side:
+        return outcome(
+            s,
+            "breakout",
+            x["levels"],
+            "WAIT",
+            "Waiting for a fresh M15 close outside the range.",
+        )
+    return outcome(
+        s,
+        "breakout",
+        x["levels"],
+        "BREAK " + side.upper(),
+        f"M15 closed outside the {side} boundary. Watch the next three M5 candles.",
+        side,
+    )
+
+
+def retest(s):
+    _, o, h, l, c = s["bars"][-1]
+    prev = s["previous"]
+    side = prev["pending"]
+    age = prev["age"] + 1
+    levels = prev["levels"]
+    low, high = levels
+    down = side == "lower"
+    level = low if down else high
+    tol = min(0.50, (high - low) / 4)
+    reclaimed = c >= low if down else c <= high
+    rejected = (h >= low - tol and c < o) if down else (l <= high + tol and c > o)
+    if reclaimed:
+        return outcome(
+            s,
+            "retest",
+            levels,
+            "CANCELLED",
+            f"M5 closed back {'above or at' if down else 'below or at'} {level:.2f}. The breakout failed to hold.",
+        )
+    if rejected:
+        return outcome(
+            s,
+            "retest",
+            levels,
+            "REVIEW SHORT" if down else "REVIEW LONG",
+            f"M5 tested {level:.2f} and closed away from it. Review manually.",
+        )
+    if age >= 3:
+        return outcome(
+            s,
+            "retest",
+            levels,
+            "EXPIRED",
+            "No qualifying retest within three M5 candles.",
+        )
+    return outcome(
+        s,
+        "retest",
+        levels,
+        "WAIT",
+        f"Waiting for the {side} retest. {3 - age} M5 candles left.",
+        side,
+        age,
+    )
 
 
 def project(s):
-    return {"estimates": forecast(s["bars"])}
+    return {"estimates": forecast(s["bars"]), "path": s["path"] + ["project"]}
 
 
 graph = StateGraph(State)
-for name, fn in [("observe", observe), ("decide", decide), ("project", project)]:
-    graph.add_node(name, fn)
+graph.add_node("observe", observe)
 graph.add_edge(START, "observe")
-graph.add_edge("observe", "decide")
-graph.add_edge("decide", "project")
+branches = {"breakout": breakout, "retest": retest, "wait": wait}
+for name, fn in branches.items():
+    graph.add_node(name, fn)
+    graph.add_edge(name, "project")
+graph.add_conditional_edges("observe", route, {name: name for name in branches})
+graph.add_node("project", project)
 graph.add_edge("project", END)
 agent = graph.compile()
 
 
 def analyze(bars, fixed, previous):
     r = agent.invoke(dict(bars=bars, fixed=fixed, previous=previous))
-    return {**r["decision"], "context": r["context"], "forecast": r["estimates"]}
+    return {
+        **r["decision"],
+        "context": r["context"],
+        "forecast": r["estimates"],
+        "path": r["path"],
+    }

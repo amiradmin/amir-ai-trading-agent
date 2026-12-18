@@ -10,7 +10,7 @@ os.environ.pop("OLLAMA_MODEL", None)
 from fastapi.testclient import TestClient
 
 from app import app, db, process
-from engine import analyze, decide, validate
+from engine import analyze, retest, validate
 from feeds import demo, read_file
 
 
@@ -65,8 +65,9 @@ class TestAgent(unittest.TestCase):
         self.assertGreater(r["levels"][0], b[-1][4])
 
     def step(self, pending, o, h, l, c, age=0):
-        return decide(
+        return retest(
             dict(
+                path=["observe"],
                 previous=dict(pending=pending, levels=[3669, 3679], age=age),
                 bars=[[0, o, h, l, c]],
                 context=dict(quarter=False),
