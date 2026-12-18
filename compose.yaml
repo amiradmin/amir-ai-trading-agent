@@ -1,0 +1,16 @@
+services:
+  agent:
+    build: .
+    network_mode: host
+    environment:
+      AGENT_DB: /data/history.sqlite
+      FEED: ${FEED:-demo}
+      LEVELS: ${LEVELS:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      LANGUAGE: ${LANGUAGE:-en}
+      GOLD_FILE: /feed/GoldFeed_XAUUSD_l.csv
+    volumes:
+      - memory:/data
+      - ${FEED_DIR:-./empty}:/feed:ro
+volumes:
+  memory:

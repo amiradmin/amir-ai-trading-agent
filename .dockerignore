@@ -1,0 +1,5 @@
+*
+!*.py
+!index.html
+!requirements.txt
+!Dockerfile

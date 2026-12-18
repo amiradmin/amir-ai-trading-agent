@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Amir · Gold monitor</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0b1015;
+      color: #eef2f5;
+      font: 15px system-ui;
+      font-variant-numeric: tabular-nums;
+    }
+    main,
+    header {
+      max-width: 1260px;
+      margin: auto;
+      padding: 20px 4%;
+    }
+    header,
+    .row,
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      border-bottom: 1px solid #27323d;
+    }
+    strong {
+      font-size: 18px;
+    }
+    i {
+      color: #f2c67d;
+      font-style: normal;
+    }
+    small,
+    label,
+    th {
+      color: #95a5b5;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 29px;
+      letter-spacing: -1px;
+    }
+    h2 {
+      font-size: 18px;
+      margin: 0 0 12px;
+    }
+    p {
+      color: #bbc8d3;
+      line-height: 1.6;
+    }
+    section {
+      background: #121a22;
+      border: 1px solid #24303b;
+      border-radius: 14px;
+      padding: 21px;
+      min-width: 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 2.15fr 1fr;
+      gap: 16px;
+      margin: 20px 0;
+    }
+    button,
+    select {
+      background: #1b2732;
+      color: #dee8ef;
+      border: 1px solid #334251;
+      border-radius: 7px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    button:hover,
+    button.active {
+      color: #f4c67b;
+      border-color: #ae884d;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 310px;
+      touch-action: pan-y;
+    }
+    #status {
+      color: #fac778;
+    }
+    #result {
+      font-size: 26px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 13px;
+    }
+    td,
+    th {
+      padding: 11px 5px;
+      border-bottom: 1px solid #26323e;
+    }
+    td:last-child,
+    th:last-child {
+      text-align: right;
+    }
+    #facts {
+      display: flex;
+      gap: 13px;
+      flex-wrap: wrap;
+      margin-top: 18px;
+    }
+    #facts b {
+      font-size: 13px;
+    }
+    #price {
+      font-size: 26px;
+    }
+    #desc {
+      min-height: 42px;
+    }
+    #hover {
+      height: 25px;
+      display: block;
+      margin-top: 12px;
+    }
+    #note {
+      color: #a8dbd1;
+    }
+    #history {
+      max-height: 290px;
+      overflow: auto;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    #error {
+      color: #ffad97;
+      padding: 15px;
+    }
+    footer {
+      color: #9caaba;
+      font-size: 13px;
+    }
+    @media (max-width: 820px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      section {
+        padding: 14px;
+      }
+      canvas {
+        height: 255px;
+      }
+      header,
+      main {
+        padding: 14px 3%;
+      }
+      #hover {
+        font-size: 10px;
+      }
+      h1 {
+        font-size: 23px;
+      }
+    }
+  </style>
+  <header>
+    <strong><i>▰</i> &nbsp; AMIR &nbsp; <small>MARKET AGENT</small></strong>
+    <nav>
+      <span id="status">Starting…</span
+      ><button id="alert">Enable alerts</button>
+    </nav>
+  </header>
+  <main>
+    <div id="error" hidden></div>
+    <div id="workspace" hidden>
+      <div class="row">
+        <h1>Gold / US Dollar &nbsp; <small>XAUUSD_l</small></h1>
+        <div><small>Last closed M5 &nbsp;</small><b id="price"></b></div>
+      </div>
+      <div class="grid">
+        <section>
+          <div class="row">
+            <nav id="interval">
+              <button class="active">M5</button><button>M15</button
+              ><button>H1</button>
+            </nav>
+            <small id="stamp"></small>
+          </div>
+          <small id="hover"></small
+          ><canvas
+            id="plot"
+            aria-label="Closed candle chart with range boundaries"
+          ></canvas>
+          <div class="row">
+            <small id="levels"></small
+            ><small><i>◆</i> Five M5 close estimates</small>
+          </div>
+        </section>
+        <section>
+          <label>Agent decision</label><b id="result"></b>
+          <p id="desc"></p>
+          <div id="facts"></div>
+          <p id="note" dir="auto"></p>
+          <hr style="border: 0; border-top: 1px solid #30404d" />
+          <label>Watching</label>
+          <p id="next"></p>
+          <small id="method"></small>
+        </section>
+      </div>
+      <div class="grid">
+        <section>
+          <div class="row">
+            <h2>Decision history</h2>
+            <select id="filter">
+              <option>Changes</option>
+              <option>All candles</option>
+            </select>
+          </div>
+          <div id="history">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tehran</th>
+                  <th>Decision</th>
+                  <th>Close</th>
+                </tr>
+              </thead>
+              <tbody id="log"></tbody>
+            </table>
+          </div>
+        </section>
+        <section>
+          <h2>Forecast check</h2>
+          <small>25-minute mean absolute error · USD</small>
+          <p id="scores"></p>
+          <small id="count"></small>
+          <p>
+            Lower error is better. Estimates have no role in the retest
+            decision.
+          </p>
+        </section>
+      </div>
+      <footer>
+        Read-only · No order execution · Closed bars only · Research use
+      </footer>
+    </div>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      fmt = (v) => v.toFixed(2),
+      clock = (t, date = false) =>
+        new Date(t * 1000).toLocaleString("en-GB", {
+          timeZone: "Asia/Tehran",
+          hour: "2-digit",
+          minute: "2-digit",
+          ...(date ? { day: "numeric", month: "short" } : {}),
+        });
+    let data,
+      n = 1,
+      seen,
+      alerts = false;
+    $("alert").onclick = async () => {
+      if (alerts) alerts = false;
+      else if ("Notification" in window)
+        alerts = (await Notification.requestPermission()) === "granted";
+      $("alert").textContent = alerts ? "Alerts on" : "Alerts off";
+    };
+    $("interval").onclick = (e) => {
+      if (e.target.tagName != "BUTTON") return;
+      n = { M5: 1, M15: 3, H1: 12 }[e.target.textContent];
+      for (let b of $("interval").children)
+        b.classList.toggle("active", b === e.target);
+      chart();
+    };
+    $("filter").onchange = historyList;
+    function historyList() {
+      $("log").replaceChildren();
+      for (const r of data.rows
+        .filter((r) => $("filter").selectedIndex || r.event != "WAIT")
+        .slice(0, 50)) {
+        let tr = $("log").insertRow();
+        for (let v of [clock(r.time, true), r.event, fmt(r.close)])
+          tr.insertCell().textContent = v;
+        tr.title = r.reason;
+      }
+      if (!$("log").children.length)
+        $("log").insertRow().insertCell().textContent = "No changes yet";
+    }
+    function chart() {
+      if (!data) return;
+      let a = data.bars,
+        r = data.rows[0],
+        b = [];
+      for (let i = n - 1; i < a.length; i++)
+        if (a[i][0] % (300 * n) == 0) {
+          let part = a.slice(i - n + 1, i + 1);
+          b.push([
+            a[i][0],
+            part[0][1],
+            Math.max(...part.map((x) => x[2])),
+            Math.min(...part.map((x) => x[3])),
+            a[i][4],
+          ]);
+        }
+      let cv = $("plot"),
+        w = cv.clientWidth,
+        h = cv.clientHeight,
+        d = devicePixelRatio;
+      cv.width = w * d;
+      cv.height = h * d;
+      let c = cv.getContext("2d");
+      c.scale(d, d);
+      b = b.slice(-Math.min(60, Math.floor((w - 58) / 6)));
+      let preds = n == 1 ? r.forecast : [],
+        values = [...r.levels, ...preds, ...b.flatMap((v) => v.slice(2, 4))];
+      let hi = Math.max(...values) + 1,
+        lo = Math.min(...values) - 1,
+        step = (w - 58) / (b.length + preds.length),
+        X = (i) => (i + 0.5) * step,
+        Y = (p) => 12 + ((hi - p) / (hi - lo)) * (h - 46);
+      function line(x, y, u, v, color) {
+        c.strokeStyle = color;
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(u, v);
+        c.stroke();
+      }
+      c.font = "11px monospace";
+      for (let i = 0; i <= 5; i++) {
+        let p = lo + ((hi - lo) * i) / 5;
+        line(0, Y(p), w - 55, Y(p), "#283441");
+        c.fillStyle = "#a9b9c6";
+        c.fillText(fmt(p), w - 51, Y(p) + 4);
+      }
+      c.setLineDash([4, 4]);
+      for (let p of r.levels) line(0, Y(p), w - 55, Y(p), "#b19269");
+      c.setLineDash([]);
+      b.forEach(([t, o, u, l, k], i) => {
+        let col = k >= o ? "#44d5ba" : "#ff807d";
+        line(X(i), Y(u), X(i), Y(l), col);
+        c.fillStyle = col;
+        c.fillRect(
+          X(i) - step * 0.32,
+          Math.min(Y(o), Y(k)),
+          step * 0.64,
+          Math.max(1, Math.abs(Y(o) - Y(k))),
+        );
+        if (i % Math.ceil(b.length / (w < 480 ? 3 : 6)) == 0) {
+          c.fillStyle = "#91a4b8";
+          c.fillText(clock(t), Math.max(0, X(i) - 16), h - 6);
+        }
+      });
+      preds.forEach((p, j) => {
+        let i = b.length + j;
+        line(X(i - 1), Y(j ? preds[j - 1] : r.close), X(i), Y(p), "#edc17a");
+        c.fillStyle = "#edc17a";
+        c.fillRect(X(i) - 2, Y(p) - 2, 4, 4);
+      });
+      let restore = () =>
+        ($("hover").textContent =
+          n == 1
+            ? "Estimated closes   " + preds.map(fmt).join("  ·  ")
+            : "Closed bars only   ·   Select M5 for estimates");
+      restore();
+      cv.onmouseleave = restore;
+      cv.onmousemove = (e) => {
+        let i = Math.floor(e.offsetX / step),
+          v = b[i];
+        if (!v) return restore();
+        $("hover").textContent =
+          clock(v[0]) +
+          "   " +
+          v
+            .slice(1)
+            .map((k, j) => "OHLC"[j] + " " + fmt(k))
+            .join("   ");
+      };
+    }
+    window.onresize = chart;
+    async function refresh() {
+      try {
+        let s = await (await fetch("/state", { cache: "no-store" })).json();
+        if (s.error) throw Error(s.error);
+        data = s;
+        $("workspace").hidden = false;
+        $("error").hidden = true;
+        let r = s.rows[0],
+          x = r.context;
+        $("status").textContent =
+          s.mode == "demo"
+            ? "Synthetic replay"
+            : s.mode.toUpperCase() + " · Connected";
+        $("price").textContent = fmt(r.close);
+        $("stamp").textContent = clock(r.time, true) + " Tehran";
+        $("levels").textContent =
+          "Lower " + fmt(r.levels[0]) + "   /   Upper " + fmt(r.levels[1]);
+        $("result").textContent = r.event;
+        $("result").style.color =
+          r.event == "CANCELLED" ? "#ff998c" : "#efc07a";
+        $("desc").textContent = r.reason;
+        $("facts").replaceChildren();
+        for (let [k, v] of [
+          ["M5", x.m5],
+          ["M15", x.m15],
+          ["H1", x.hour],
+        ]) {
+          let b = document.createElement("b");
+          b.textContent = k + " " + v;
+          b.style.color =
+            v == "Up" ? "#44d5ba" : v == "Down" ? "#ff807d" : "#b2c2d0";
+          $("facts").append(b);
+        }
+        $("next").textContent = r.pending
+          ? "Watching the " +
+            r.pending +
+            " boundary for " +
+            (3 - r.age) +
+            " more M5 closes."
+          : "Waiting for a new M15 crossing. No active retest.";
+        $("method").textContent = s.fixed
+          ? "Fixed levels"
+          : "Rolling range · 12 prior M15 bars";
+        $("note").textContent = s.note || "";
+        $("scores").textContent = s.score.n
+          ? "Drift model " +
+            s.score.errors[0] +
+            "   /   Flat " +
+            s.score.errors[1]
+          : "Waiting for outcomes";
+        $("count").textContent =
+          s.score.n +
+          " scored windows" +
+          (s.mode == "demo" ? " · Synthetic data only" : "");
+        if (
+          seen &&
+          seen < r.time &&
+          alerts &&
+          r.event != "WAIT" &&
+          s.mode != "demo" &&
+          Date.now() / 1000 - r.time < 90
+        )
+          new Notification("Gold · " + r.event, { body: r.reason });
+        seen = r.time;
+        historyList();
+        chart();
+      } catch (e) {
+        data = null;
+        $("workspace").hidden = true;
+        $("error").hidden = false;
+        $("error").textContent = e.message;
+        $("status").textContent = "Paused";
+      }
+    }
+    refresh();
+    setInterval(refresh, 5000);
+  </script>
+</html>

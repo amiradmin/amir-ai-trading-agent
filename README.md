@@ -1,0 +1,82 @@
+# Amir AI Trading Agent
+
+A local, read-only XAUUSD_l monitor. LangGraph runs observation, retest decisions and a five-close forecast. FastAPI serves a single browser dashboard with Tehran times. SQLite stores decisions on disk. No order interface, trading permissions, cloud model or GPU required.
+
+## Run the demo on Ubuntu
+
+Use Python 3.11 or 3.12 with venv and pip. From the project directory run
+
+```bash
+bash start.sh
+```
+
+Open [the dashboard](http://127.0.0.1:5186). The first launch installs dependencies. Alternatively run `docker compose up --build` on Linux. Use one instance only. Stop with Ctrl+C.
+
+**Synthetic replay** is a fixed example, not a live price. It reconstructs the 11:15 breakdown and 11:20 cancellation with generated candles. Select M5, M15 or H1 and hover for prices. The M5 estimates are five possible close values. The table defaults to changes. Select All candles to see each evaluation.
+
+## Connect MT5 under Wine
+
+1. Open File → Open Data Folder in your MT5 terminal. Copy [GoldFeed.mq5](GoldFeed.mq5) into MQL5/Experts. Compile it in MetaEditor with F7.
+2. Attach GoldFeed to a separate XAUUSD_l chart. Leave Algo Trading disabled. Keep the terminal connected and the Ubuntu clock synchronized. The first tick writes a rolling snapshot of closed bars into MQL5/Files/GoldFeed_XAUUSD_l.csv. The exporter uses the current broker offset rounded to 15 minutes. Check UTC times around broker offset changes.
+3. Stop demo mode and start the live reader.
+
+```bash
+FEED=file bash start.sh
+```
+
+The launcher searches the Wine prefix in WINEPREFIX or ~/.mt5. If needed specify the full Linux path in GOLD_FILE.
+
+```bash
+GOLD_FILE='/absolute/path/to/MQL5/Files/GoldFeed_XAUUSD_l.csv' FEED=file bash start.sh
+```
+
+For Docker mount only the export directory with `FEED_DIR='/absolute/path/to/MQL5/Files' FEED=file docker compose up --build`. The container uses host networking on Linux and binds the dashboard on loopback.
+
+4. Confirm **FILE · Connected** and compare the last closed M5 candle and timestamp with MT5. Enable browser alerts and keep the tab open. Browser permissions and background throttling affect delivery. Only new events observed within 90 seconds of a close notify. A dashboard reload does not issue historical alerts. The Python process continues recording even if the tab closes.
+
+## How decisions work
+
+- File mode checks for a new snapshot every five seconds. Only a new closed M5 timestamp advances the agent. It builds M15 and H1 from complete intervals. Trend labels compare the latest close with two bars earlier, using a quarter of the mean three-bar range as the flat band.
+- Live levels use the low and high of the preceding 12 completed M15 candles, excluding a candidate breakout. Optional fixed levels use `LEVELS='lower,upper'` with two actual numeric prices. Review fixed levels before each session. Demo levels 3669 and 3679 belong only to the example.
+- At a quarter hour a fresh close through a boundary starts a watch. The boundary is frozen for three subsequent M5 bars. A close back at or across the level cancels. A wick or body reaching within 0.50 price units (capped at one quarter of range) followed by a directional close on the breakout side triggers REVIEW. Otherwise the watch expires. While watching, the existing setup takes priority. Review events never open positions.
+- History is replayed chronologically on startup, including bars from before launch. A missing interval resets the watch. A valid segment needs 48 consecutive closed M5 bars, so a session break can pause monitoring for four hours. Invalid OHLC, out-of-order bars, future times, or a last close aged 330 seconds or more pause the feed. There is no substitution of synthetic data on failure.
+- The forecast uses exponentially smoothed, damped close changes. The score compares absolute price errors after five bars with the last-close baseline on up to 115 overlapping windows. Recent estimates can underperform the baseline. This is neither a profitability test nor an accuracy guarantee. No spread, fees, slippage or news model is included.
+
+## Optional local AI explanations
+
+With Ollama running locally and the indicated model installed, run
+
+```bash
+OLLAMA_MODEL=qwen3:4b LANGUAGE=fa FEED=file bash start.sh
+```
+
+Use LANGUAGE=en for English. The local model receives a compact summary only. It explains the latest observation and has no tools. The rules remain authoritative. If the model is unavailable the agent continues. Memory is stored in memory.sqlite, separated by feed and level configuration. Keep the database private.
+
+## Optional direct MCP adapter
+
+Use the native launcher for MCP. Rotate any previously shared terminal tokens. Run the demo once to create .venv. Inspect the local terminal's tools before choosing one.
+
+```bash
+read -rsp "New terminal token " MT5_TERMINAL_TOKEN
+export MT5_TERMINAL_TOKEN
+.venv/bin/python feeds.py
+```
+
+Only use this example if your trusted server exposes the matching read-only tool and schema.
+
+```bash
+export BARS_TOOL=get_rates
+export BARS_ARGS='{"symbol":"XAUUSD_l","timeframe":"M5","start_pos":1,"count":360}'
+FEED=mcp bash start.sh
+unset MT5_TERMINAL_TOKEN
+```
+
+The reader checks 127.0.0.1 port 22346 at /mcp every 20 seconds. Accepted names are get_rates, get_candles, get_ohlcv and copy_rates_from_pos. Supply oldest-first closed M5 bars only with time (UTC Unix open seconds), open, high, low and close. The response must be a JSON list or an object with rates or result containing that list. If tools or timestamps differ use the file exporter. Never commit tokens. MetaEditor access is unnecessary.
+
+## Verify
+
+```bash
+.venv/bin/python -m unittest -v
+```
+
+Tests cover both directions, cancellation, timeout, replay, missing or stale bars, automatic levels, file ingestion and HTTP behavior. The native broker integration requires a local smoke test. The dashboard is designed for loopback access only.
