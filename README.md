@@ -52,7 +52,29 @@ OLLAMA_MODEL=qwen3:4b LANGUAGE=fa FEED=file bash start.sh
 
 Use LANGUAGE=en for English. The local model receives a compact summary only. It explains the latest observation and has no tools. The rules remain authoritative. If the model is unavailable the agent continues. Memory is stored in memory.sqlite, separated by feed and level configuration. Keep the database private.
 
-## Optional direct MCP adapter
+## Desktop MT5 MCP with Docker on Linux
+
+Use the terminal that exposes get_chart_history at 127.0.0.1 port 22346. Rotate exposed credentials first. Start MT5, keep it connected and run this in the project directory.
+
+```bash
+bash live-mt5.sh
+```
+
+Enter the new terminal token alone at the hidden prompt. The launcher builds the agent and validates a 12-hour history sample before replacing the dashboard. Look for **MCP · Connected** at [localhost](http://localhost:5186) and check the last completed M5 time and price against the broker. A failed preflight leaves the existing container unchanged. Live history calls use only get_chart_history. This token can have wider permissions in the terminal. The launcher stores it in a private runtime file mounted into the container as a Compose secret. Run the launcher again after reboot. To return to demo and clear the launcher's runtime token files, run
+
+```bash
+bash live-mt5.sh demo
+```
+
+Re-run the launcher for any rebuild. The plain compose file defaults to demo. By default date arguments are broker time in YYYY.MM.DD HH:MM:SS, period M5. The default broker offset of +120 minutes is inferred from the example charts. Verify it against the server clock, especially after daylight saving changes. Change the offset in minutes when needed. Explicitly zoned responses use their own offset. Numeric timestamps are UTC Unix candle opens unless MT5_EPOCH=broker. Only change formats to match the server. Examples of optional overrides follow.
+
+```bash
+BROKER_OFFSET_MINUTES=120 MT5_FORMAT=sql MT5_PERIOD=PERIOD_M5 bash live-mt5.sh
+```
+
+MT5_FORMAT supports mt5, sql and iso. Unfinished candles are ignored. History is checked every 20 seconds and decisions advance on closed bars only. The adapter supports named OHLC rows in JSON or delimited text. Unsupported schemas pause the feed. Share only the diagnostic, never the raw token.
+
+## Optional legacy direct MCP adapter
 
 Use the native launcher for MCP. Rotate any previously shared terminal tokens. Run the demo once to create .venv. Inspect the local terminal's tools before choosing one.
 

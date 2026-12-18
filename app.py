@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
+from mt5_history import history as mt5_bars, diagnostic
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
@@ -111,7 +112,9 @@ async def loop():
             elif mode == "file":
                 bars = read_file(os.environ["GOLD_FILE"])
             else:
-                bars = await asyncio.wait_for(terminal(), 20)
+                bars = await asyncio.wait_for(
+                    terminal() if os.getenv("BARS_TOOL") else mt5_bars(), 25
+                )
             bars = validate(bars, None if mode == "demo" else time.time())
             if last != bars[-1][0] or snapshot.get("error"):
                 snapshot = process(bars)
@@ -125,6 +128,8 @@ async def loop():
             problem = (
                 str(e)
                 if isinstance(e, ValueError) and mode != "mcp"
+                else diagnostic(e)
+                if mode == "mcp"
                 else type(e).__name__ + " • Check the feed settings and timestamps."
             )
             if snapshot.get("error") != problem:
