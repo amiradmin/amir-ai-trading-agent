@@ -6,6 +6,7 @@ from feasibility import collect, Terminal, Unknown, report, READ, arguments
 class CalcTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.calls = []
+        self.tick = 0.01
 
         async def call(name, args):
             self.calls.append(name)
@@ -25,7 +26,7 @@ class CalcTest(unittest.IsolatedAsyncioTestCase):
                             bid=3650,
                             ask=3650.40,
                             volume_min=0.01,
-                            trade_tick_size=0.01,
+                            trade_tick_size=self.tick,
                             point=0.01,
                             trade_stops_level=30,
                         )
@@ -54,6 +55,22 @@ class CalcTest(unittest.IsolatedAsyncioTestCase):
             schemas["trade_order_calc_" + kind] = {"properties": {n: {} for n in names}}
         self.api = Terminal(SimpleNamespace(call_tool=call), schemas)
         self.s = await collect(self.api)
+
+    async def test_probe_only(self):
+        from unittest.mock import patch
+
+        self.tick = 0
+        self.calls.clear()
+        with patch("feasibility.asyncio.sleep"):
+            result = await collect(self.api)
+        self.assertEqual(self.calls.count("get_marketwatch_symbols"), 3)
+        self.assertEqual(self.calls.count("trade_order_calc_profit"), 14)
+        self.assertEqual([r[1] for r in result["rows"]], [1, 2, 3, 5, 7, 10] * 2)
+        self.assertEqual(result["rows"], self.s["rows"])
+        output = report(result, extra="0.1")
+        self.assertIn("ESTIMATE ONLY", output)
+        self.assertNotIn("WITHIN ESTIMATE", output)
+        self.assertIn("Incomplete: 6/12", output)
 
     async def test_read_only(self):
         self.assertEqual(
@@ -144,6 +161,22 @@ class MarketTests(unittest.IsolatedAsyncioTestCase):
             specifications(dict(s, tick_size=0.01))
         with self.assertRaisesRegex(Unknown, "tick_size=0"):
             specifications(dict(s, trade_tick_size=0, point=0.01))
+
+    def test_missing_tick_exception_is_narrow(self):
+        from feasibility import specifications
+
+        quote = self.quote.copy()
+        del quote["tick_size"]
+        self.assertIsNone(specifications(quote, allow_missing_tick=True)[3])
+        for changes in [
+            dict(bid=0),
+            dict(volume_min=0),
+            dict(tick_size=-1),
+            dict(tick_size="NaN"),
+            dict(tick_size=0.1, trade_tick_size=0.2),
+        ]:
+            with self.assertRaises(Unknown):
+                specifications({**quote, **changes}, allow_missing_tick=True)
 
     async def test_retry(self):
         from unittest.mock import AsyncMock, patch

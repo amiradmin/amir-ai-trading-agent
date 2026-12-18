@@ -202,7 +202,7 @@ class BadSnapshot(Unknown):
     pass
 
 
-def specifications(symbol):
+def specifications(symbol, *, allow_missing_tick=False):
     aliases = {
         "volume_min": (
             "volume_min",
@@ -232,6 +232,8 @@ def specifications(symbol):
         positive = {x for x in found if x > 0}
         if invalid or any(x < 0 for x in found) or len(positive) > 1:
             issues.append(label + " invalid or conflicting")
+        elif not positive and label == "tick_size" and allow_missing_tick:
+            values[label] = None
         elif not positive:
             issues.append(label + ("=0" if found else " missing"))
         else:
@@ -259,7 +261,7 @@ async def market(api):
             await api.read("get_marketwatch_symbols", {"symbol": SYMBOL})
         )
         try:
-            return symbol, specifications(symbol)
+            return symbol, specifications(symbol, allow_missing_tick=attempt == 2)
         except BadSnapshot:
             if attempt == 2:
                 raise
@@ -285,7 +287,9 @@ async def collect(api):
         margin = await api.calc(side, vol, entry)
         spread = -await api.calc(side, vol, entry, other)
         for distance in DISTANCES:
-            move = (D(distance) / tick).to_integral_value(rounding=ROUND_CEILING) * tick
+            move = D(distance)
+            if tick is not None:
+                move = (move / tick).to_integral_value(rounding=ROUND_CEILING) * tick
             loss = -await api.calc(side, vol, entry, other + sign * move)
             rows.append((side, move, loss, margin, spread))
     return dict(
@@ -293,6 +297,7 @@ async def collect(api):
         balance=field(account, "balance", "account_balance"),
         equity=field(account, "equity", "account_equity"),
         free=field(account, "margin_free", "free_margin", "account_margin_free"),
+        probe_only=tick is None,
         vol=vol,
         bid=bid,
         ask=ask,
@@ -321,6 +326,13 @@ def report(s, confirmed=False, extra=None):
         f"Budget {cap:.4f} cents | extra round-trip cost buffer {str(fee) if extra is not None else 'unknown'} cents",
         "Side   Move USD   Spread ¢    Loss+buffer ¢    Margin ¢    Screen",
     ]
+    # Native snapshots already require a positive tick before export.
+    probe_only = s.get("probe_only", False)
+    if probe_only:
+        lines.insert(
+            0,
+            "ESTIMATE ONLY | tick_size unavailable. Hypothetical moves only. Stop prices unverified.",
+        )
     counts = {}
     if len(s["rows"]) != 12:
         raise Unknown("Incomplete calculator results")
@@ -342,7 +354,7 @@ def report(s, confirmed=False, extra=None):
             status = "OVER BUDGET"
         elif move < minimum:
             status = "STOP TOO CLOSE"
-        elif minimum < 0 or extra is None:
+        elif probe_only or minimum < 0 or extra is None:
             status = "INCOMPLETE"
         else:
             status = "WITHIN ESTIMATE"
@@ -353,6 +365,10 @@ def report(s, confirmed=False, extra=None):
     lines.append(
         f"Within estimated budget: {counts.get('WITHIN ESTIMATE', 0)}/12 | Incomplete: {counts.get('INCOMPLETE', 0)}/12"
     )
+    if probe_only:
+        lines.append(
+            "For tick-aligned estimates run bash check-account.sh --prepare-snapshot and follow ACCOUNT.md."
+        )
     if minimum < 0:
         lines.append("Broker minimum stop distance unavailable.")
     if extra is None:
