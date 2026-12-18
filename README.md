@@ -1,5 +1,6 @@
 # Amir AI Trading Agent
 
+**Account feasibility** · Run `bash check-account.sh` with the live agent running. See the [read-only minimum-volume study](ACCOUNT.md) for units, cost assumptions and the native fallback.
 **Learn LangGraph** · Run `bash learn.sh` for the [interactive routing lesson](LESSON-01.md). On the updated dashboard, expand **How did the agent decide?** to see the path recorded for the latest candle. Older records have no trace.
 A local, read-only XAUUSD_l monitor. LangGraph runs observation, retest decisions and a five-close forecast. FastAPI serves a single browser dashboard with Tehran times. SQLite stores decisions on disk. No order interface, trading permissions, cloud model or GPU required.
 
