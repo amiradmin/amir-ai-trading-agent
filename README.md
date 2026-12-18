@@ -66,13 +66,13 @@ Enter the new terminal token alone at the hidden prompt. The launcher builds the
 bash live-mt5.sh demo
 ```
 
-Re-run the launcher for any rebuild. The plain compose file defaults to demo. By default date arguments are broker time in YYYY.MM.DD HH:MM:SS, period M5. The default broker offset of +120 minutes is inferred from the example charts. Verify it against the server clock, especially after daylight saving changes. Change the offset in minutes when needed. Explicitly zoned responses use their own offset. Numeric timestamps are UTC Unix candle opens unless MT5_EPOCH=broker. Only change formats to match the server. Examples of optional overrides follow.
+Re-run the launcher for any rebuild. The plain compose file defaults to demo. Automatic mode checks the history schema and tries up to eight read-only date and M5 period combinations. It caches the successful pair in memory. Failure reports show sanitized categories and error codes. The default broker offset of +120 minutes is inferred from the example charts. Verify it against the server clock, especially after daylight saving changes. Change the offset in minutes when needed. Explicitly zoned responses use their own offset. Numeric timestamps are UTC Unix candle opens unless MT5_EPOCH=broker. Only change formats to match the server. Examples of optional overrides follow.
 
 ```bash
 BROKER_OFFSET_MINUTES=120 MT5_FORMAT=sql MT5_PERIOD=PERIOD_M5 bash live-mt5.sh
 ```
 
-MT5_FORMAT supports mt5, sql and iso. Unfinished candles are ignored. History is checked every 20 seconds and decisions advance on closed bars only. The adapter supports named OHLC rows in JSON or delimited text. Unsupported schemas pause the feed. Share only the diagnostic, never the raw token.
+MT5_FORMAT supports auto, mt5, sql, iso, utc, offset and minutes. Unfinished candles are ignored. History is checked every 20 seconds and decisions advance on closed bars only. The adapter supports named OHLC rows in JSON or delimited text. Unsupported schemas pause the feed. Share only the diagnostic, never the raw token.
 
 ## Optional legacy direct MCP adapter
 

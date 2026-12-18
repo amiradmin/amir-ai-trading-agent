@@ -141,37 +141,151 @@ def closed(value, now):
         raise FeedError(str(exc)) from None
 
 
+FORMATS = {
+    "mt5": "%Y.%m.%d %H:%M:%S",
+    "sql": "%Y-%m-%d %H:%M:%S",
+    "iso": "%Y-%m-%dT%H:%M:%S",
+    "utc": "%Y-%m-%dT%H:%M:%SZ",
+    "offset": "%Y-%m-%dT%H:%M:%S%z",
+    "minutes": "%Y.%m.%d %H:%M",
+}
+_cached = None
+
+
+def date_string(dt, style):
+    if style == "utc":
+        dt = dt.astimezone(timezone.utc)
+    if style == "offset":
+        return dt.isoformat(timespec="seconds")
+    return dt.strftime(FORMATS[style])
+
+
+def hint(text):
+    # Only return recognized format names, never arbitrary server text.
+    s = text.lower()
+    if "rfc3339" in s or "hh:mm:ssz" in s:
+        return "utc"
+    if "yyyy-mm-dd hh:mm" in s or "2024-01-01 " in s:
+        return "sql"
+    if "iso 8601" in s or "iso8601" in s or "yyyy-mm-ddt" in s:
+        return "iso"
+    if "yyyy.mm.dd hh:mm" in s:
+        return "mt5" if "hh:mm:ss" in s else "minutes"
+    return None
+
+
+async def schema(session):
+    if not hasattr(session, "list_tools"):
+        return {}, ""
+    cursor = None
+    for _ in range(10):
+        page = await session.list_tools(cursor=cursor)
+        for item in page.tools:
+            if item.name == "get_chart_history":
+                props = item.inputSchema.get("properties", {})
+                return props, (item.description or "") + " " + json.dumps(
+                    props.get("datetime_from", {})
+                )
+        cursor = page.nextCursor
+        if not cursor:
+            break
+    raise FeedError("get_chart_history unavailable on this terminal")
+
+
+def rejection(result):
+    text = " ".join(v.text for v in result.content if v.type == "text")
+    if result.structuredContent:
+        text += " " + json.dumps(result.structuredContent)
+    s = text.lower()
+    categories = [
+        (
+            "permission",
+            r"permission|access denied|not allowed|unauthori[sz]ed|forbidden|approval",
+        ),
+        (
+            "symbol",
+            r"unknown symbol|invalid symbol|symbol (?:is )?not found|market watch|430[12]\b",
+        ),
+        ("period", r"\bperiod\b|timeframe"),
+        ("date", r"datetime|date.time|time format|date format|yyyy|iso.?8601"),
+        ("limit", r"\blimit\b|maximum number"),
+        ("history", r"no (?:data|history|bars)|history not found|4401\b"),
+    ]
+    kind = next((k for k, p in categories if re.search(p, s)), "unclassified")
+    code = re.search(r'(?:code|error)["\s:=#]*(-?\d{1,5})\b', s)
+    return kind, hint(text), (" code " + code[1] if code else "")
+
+
 async def fetch(session, now):
-    zone = broker_zone()
-    end = datetime.fromtimestamp(now, zone)
-    period = os.getenv("MT5_PERIOD", "M5")
-    if period not in ("M5", "PERIOD_M5"):
-        raise FeedError("Unsupported MT5_PERIOD")
-    formats = {
-        "mt5": "%Y.%m.%d %H:%M:%S",
-        "iso": "%Y-%m-%dT%H:%M:%S",
-        "sql": "%Y-%m-%d %H:%M:%S",
-    }
-    fmt = formats[os.getenv("MT5_FORMAT", "mt5")]
-    args = dict(
-        symbol="XAUUSD_l",
-        period=period,
-        limit=180,
-        datetime_from=(end - timedelta(hours=12)).strftime(fmt),
-        datetime_to=end.strftime(fmt),
-    )
-    result = await session.call_tool("get_chart_history", args)
-    if result.isError:
-        raise FeedError(
-            "History request rejected. Check symbol, MT5_FORMAT and MT5_PERIOD."
+    global _cached
+    end = datetime.fromtimestamp(now, broker_zone())
+    style = os.getenv("MT5_FORMAT", "auto")
+    period = os.getenv("MT5_PERIOD", "auto")
+    if style not in (*FORMATS, "auto") or period not in (
+        "auto",
+        "M5",
+        "PERIOD_M5",
+        "5",
+    ):
+        raise FeedError("Unsupported MT5_FORMAT or MT5_PERIOD")
+    key = (style, period)
+    if _cached and _cached[0] == key:
+        props, description = _cached[1:3]
+    else:
+        props, description = await schema(session)
+    enum = props.get("period", {}).get("enum", [])
+    periods = [
+        p for p in (enum or ["M5", "PERIOD_M5"]) if p in ("M5", "PERIOD_M5", "5", "m5")
+    ]
+    if period != "auto":
+        periods = [period]
+    if not periods:
+        raise FeedError("Terminal schema does not offer M5")
+    limit = min(144, int(props.get("limit", {}).get("maximum", 144)))
+    if limit < 50:
+        raise FeedError("Terminal limit below 50 bars")
+    start = end - timedelta(minutes=5 * (limit - 1))
+    preferred = hint(description) or "sql"
+    styles = list(dict.fromkeys([preferred, *FORMATS])) if style == "auto" else [style]
+    options = [(f, p) for f in styles for p in periods]
+    if _cached and _cached[0] == key and _cached[3] in options:
+        options.remove(_cached[3])
+        options.insert(0, _cached[3])
+    reasons = []
+    while options and len(reasons) < 8:
+        fmt, p = options.pop(0)
+        args = dict(
+            symbol="XAUUSD_l",
+            period=p,
+            datetime_from=date_string(start, fmt),
+            datetime_to=date_string(end, fmt),
         )
+        if props.get("limit", {}).get("maximum") is not None:
+            args["limit"] = limit
+        result = await session.call_tool("get_chart_history", args)
+        if not result.isError:
+            break
+        kind, suggested, code = rejection(result)
+        reasons.append(f"{fmt}/{p}={kind}{code}")
+        if kind in ("permission", "symbol", "history", "limit"):
+            options.clear()
+        elif suggested:
+            options.sort(key=lambda pair: pair[0] != suggested)
+        elif kind == "date":
+            options.sort(key=lambda pair: pair[1] != p)
+        elif kind == "period":
+            options.sort(key=lambda pair: pair[1] == p)
+    else:
+        raise FeedError("MT5 rejected history: " + ", ".join(reasons))
     value = result.structuredContent
     if not value:
         parts = [v.text for v in result.content if v.type == "text"]
         if not parts:
             raise FeedError("Empty history response")
         value = parts[0] if len(parts) == 1 else "\n".join(parts)
-    return closed(value, now)
+    bars = closed(value, now)
+    _cached = (key, props, description, (fmt, p))
+    return bars
 
 
 async def history():
@@ -209,7 +323,9 @@ if __name__ == "__main__":
     except Exception as e:
         raise SystemExit(diagnostic(e)) from None
     print(
-        "Validated",
+        "History format",
+        *_cached[3],
+        "• Validated",
         len(bars),
         "closed XAUUSD_l M5 bars. Last close",
         bars[-1][-1],

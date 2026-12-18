@@ -65,3 +65,91 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(args["symbol"], "XAUUSD_l")
         self.assertEqual(args["period"], "M5")
         self.assertEqual(args["datetime_to"], "2026.12.18 09:45:50")
+
+    async def test_auto_retry_cache(self):
+        calls = []
+
+        async def read(name, args):
+            calls.append(args)
+            self.assertEqual(name, "get_chart_history")
+            if args["period"] != "PERIOD_M5" or "T" not in args["datetime_from"]:
+                return SimpleNamespace(
+                    isError=True,
+                    structuredContent=None,
+                    content=[
+                        SimpleNamespace(
+                            type="text", text="invalid datetime_from, expected ISO 8601"
+                        )
+                    ],
+                )
+            return SimpleNamespace(isError=False, structuredContent={"bars": self.data})
+
+        with (
+            patch.dict(os.environ, MT5_FORMAT="auto", MT5_PERIOD="auto"),
+            patch("mt5_history._cached", None),
+        ):
+            s = SimpleNamespace(call_tool=read)
+            self.assertEqual(await fetch(s, self.now), self.rows[:-1])
+            self.assertEqual(len(calls), 3)
+            await fetch(s, self.now)
+            self.assertEqual(len(calls), 4)
+            self.assertNotIn("limit", calls[-1])
+
+    async def test_schema(self):
+        async def listing(cursor):
+            props = dict(
+                period=dict(enum=["PERIOD_M5", "H1"]),
+                datetime_from=dict(description="RFC3339"),
+                limit=dict(maximum=100),
+            )
+            return SimpleNamespace(
+                tools=[
+                    SimpleNamespace(
+                        name="get_chart_history",
+                        inputSchema={"properties": props},
+                        description="",
+                    )
+                ],
+                nextCursor=None,
+            )
+
+        async def read(name, args):
+            self.assertEqual(args["period"], "PERIOD_M5")
+            self.assertEqual(args["limit"], 100)
+            self.assertTrue(args["datetime_from"].endswith("Z"))
+            return SimpleNamespace(isError=False, structuredContent={"bars": self.data})
+
+        with (
+            patch.dict(os.environ, MT5_FORMAT="auto", MT5_PERIOD="auto"),
+            patch("mt5_history._cached", None),
+        ):
+            await fetch(SimpleNamespace(call_tool=read, list_tools=listing), self.now)
+
+    async def test_safe_failure(self):
+        for reason, n in [
+            ("permission denied", 1),
+            ("unknown symbol", 1),
+            ("unclassified", 8),
+        ]:
+            calls = []
+
+            async def read(name, args):
+                calls.append(args)
+                return SimpleNamespace(
+                    isError=True,
+                    structuredContent=None,
+                    content=[
+                        SimpleNamespace(
+                            type="text", text=reason + " Bearer PRIVATE_TEST"
+                        )
+                    ],
+                )
+
+            with (
+                patch.dict(os.environ, MT5_FORMAT="auto", MT5_PERIOD="auto"),
+                patch("mt5_history._cached", None),
+            ):
+                with self.assertRaises(FeedError) as err:
+                    await fetch(SimpleNamespace(call_tool=read), self.now)
+                self.assertNotIn("PRIVATE", str(err.exception))
+                self.assertEqual(len(calls), n)

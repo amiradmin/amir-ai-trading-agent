@@ -4,8 +4,8 @@ services:
       FEED: mcp
       MT5_TOKEN_FILE: /run/secrets/terminal
       BROKER_OFFSET_MINUTES: ${BROKER_OFFSET_MINUTES:-120}
-      MT5_FORMAT: ${MT5_FORMAT:-mt5}
-      MT5_PERIOD: ${MT5_PERIOD:-M5}
+      MT5_FORMAT: ${MT5_FORMAT:-auto}
+      MT5_PERIOD: ${MT5_PERIOD:-auto}
       MT5_EPOCH: ${MT5_EPOCH:-utc}
     secrets:
       - terminal
