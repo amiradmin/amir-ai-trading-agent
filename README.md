@@ -113,3 +113,17 @@ The reader checks 127.0.0.1 port 22346 at /mcp every 20 seconds. Accepted names 
 ```
 
 Tests cover both directions, cancellation, timeout, replay, missing or stale bars, automatic levels, file ingestion and HTTP behavior. The native broker integration requires a local smoke test. The dashboard is designed for loopback access only.
+
+## Offline five-close experiment
+
+Keep the existing dashboard running if desired. This independent CPU study uses no MCP token and sends no orders. Use Ubuntu x86-64 with Python 3.11–3.13, venv and libgomp1. First use needs internet for Python packages.
+
+1. Run `bash research.sh --prepare`. If multiple terminals exist, copy GoldResearch.mq5 into the intended MQL5/Scripts manually.
+2. In MT5 set Tools → Options → Charts → Max bars in chart to 500000 or higher. Restart MT5 and open XAUUSD_l M5. Compile GoldResearch.mq5 in MetaEditor (F7) and run it once on that chart. Check Experts for **Saved** and a bar count. History may take several attempts to load. Only a successful export replaces MQL5/Files/GoldResearch.csv. Verify the dates and count before interpreting results.
+3. Run `bash research.sh --cost 0.52`, then `xdg-open report.html`. Use GOLD_CSV for a custom absolute path. For a smaller install use `bash research.sh --cost 0.52 --models xgb lgb`. Each successful run replaces report.json and report.html. The sample cost is illustrative, based on a single 0.42 spread plus a hypothetical 0.10 buffer per ounce. Supply a researched all-in round-trip cost in gold quote units including spread, commission and slippage.
+
+The exporter requests 731 days of broker-clock M5 bars, checking the endpoints. Total gaps include closures. Each example uses 24 completed moves and five future closes. Windows spanning gaps are excluded, so results condition on continuous quotes and can omit disruptions. Chronological training, validation and final test use roughly 60/20/20 percent, purging labels that cross boundaries. One fixed split is preliminary. Repeated tuning on the test period invalidates its independence.
+
+Flat predicts no change. Drift extrapolates the last 24 mean changes. XGBoost and LightGBM fit five regressors each. The small LSTM and Transformer predict all five changes jointly. The non-flat candidate with greatest validation net proceeds to the test even if all candidates fail. Compare against staying flat. Growth frequencies use smoothed validation quintiles for each horizon. They estimate direction, not trade success. The last five-price example is a historical replay.
+
+Simulated positions enter at the following open when the absolute fifth predicted move exceeds cost and exit at the fifth close. Positions do not overlap. Double-cost stress keeps the same trades. Regimes use signed change divided by absolute path length over the previous 24 moves with cutoffs ±0.3. Profit factor is undefined without losses. Drawdown uses realized exits only. Monthly totals use broker exit month. No stops, intrabar fills, variable spreads, margin, swap or account sizing are modeled. Results are USD per ounce and cannot establish cent-account profitability. Keep the report separate from live decisions pending walk-forward and paper testing.
