@@ -7,7 +7,7 @@ git pull --ff-only
 bash check-account.sh --once
 ```
 
-Enter the Terminal token alone at the hidden prompt. Rotate previously shared tokens before use. The launcher pipes it to a temporary Compose container through standard input. It does not save the token or change the dashboard. This works with the dashboard stopped or in demo mode and does not require chart history. Check quote freshness separately.
+If no token is saved, enter the Terminal token alone at the hidden prompt. Rotate previously shared tokens before use. The launcher pipes it to a temporary Compose container through standard input. It does not save the token or change the dashboard. This works with the dashboard stopped or in demo mode and does not require chart history. Check quote freshness separately.
 
 Plain `docker compose up -d` defaults to demo mode. For continuous live monitoring run `bash live-mt5.sh` after reboot. With the live MCP dashboard running you can reuse its mounted token.
 

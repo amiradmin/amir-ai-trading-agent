@@ -1,6 +1,15 @@
 # Amir AI Trading Agent
 
 **Account feasibility** · Run `bash check-account.sh` with the live agent running. See the [read-only minimum-volume study](ACCOUNT.md) for units, cost assumptions and the native fallback.
+
+### Remember the MT5 Terminal token on Linux
+
+Run `bash mt5-token.sh save` once. Enter only the Terminal token at the hidden prompt. Rotate any previously shared tokens first. This stores unencrypted text in `~/.amir-ai-trading-agent/terminal.token` (file mode 600, directory 700). Programs running as your user or root can read it. Keep it out of backups and source control.
+
+`bash live-mt5.sh`, `bash check-account.sh --once` and `bash inspect-mt5.sh` reuse this file across reboots. Without it they prompt as before. Plain Compose startup still defaults to demo. Run save again to replace the token, then restart the live dashboard with `bash live-mt5.sh`.
+
+Run `bash mt5-token.sh forget` to delete the saved file. To clear a live dashboard's separate runtime copy, run `bash live-mt5.sh demo`. Neither command revokes the token in MT5.
+
 **Learn LangGraph** · Run `bash learn.sh` for the [interactive routing lesson](LESSON-01.md). On the updated dashboard, expand **How did the agent decide?** to see the path recorded for the latest candle. Older records have no trace.
 A local, read-only XAUUSD_l monitor. LangGraph runs observation, retest decisions and a five-close forecast. FastAPI serves a single browser dashboard with Tehran times. SQLite stores decisions on disk. No order interface, trading permissions, cloud model or GPU required.
 

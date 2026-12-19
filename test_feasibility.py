@@ -224,10 +224,76 @@ set -eu
                         "--extra-cents",
                         "1",
                     ],
-                    env={**os.environ, "PATH": tmp + os.pathsep + os.environ["PATH"]},
+                    env={
+                        **os.environ,
+                        "HOME": tmp,
+                        "PATH": tmp + os.pathsep + os.environ["PATH"],
+                    },
                     input=token + "\n",
                     text=True,
                     capture_output=True,
                 )
                 self.assertEqual(result.returncode == 0, success)
                 self.assertNotIn("fake-terminal-key", result.stdout + result.stderr)
+
+    def test_saved_token_lifecycle(self):
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            token = root / ".amir-ai-trading-agent/terminal.token"
+            docker = root / "docker"
+            docker.write_text("""#!/usr/bin/env bash
+set -eu
+[[ "$*" != *"fake-terminal-key"* ]]
+if [[ -n ${MT5_SECRET_PATH:-} ]]; then
+    [[ "$(cat "$MT5_SECRET_PATH")" == fake-terminal-key ]]
+else
+    [[ "$(cat)" == fake-terminal-key ]]
+fi
+touch "$HOME/called"
+""")
+            docker.chmod(0o700)
+
+            def run(script, *args, data="", ok=True):
+                result = subprocess.run(
+                    ["bash", "-x", str(Path(__file__).with_name(script)), *args],
+                    env={
+                        **os.environ,
+                        "HOME": tmp,
+                        "XDG_RUNTIME_DIR": tmp,
+                        "PATH": tmp + os.pathsep + os.environ["PATH"],
+                    },
+                    input=data,
+                    text=True,
+                    capture_output=True,
+                    timeout=5,
+                )
+                self.assertNotIn("fake-terminal-key", result.stdout + result.stderr)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+
+            run("mt5-token.sh", "save", data="old-key\n")
+            run("mt5-token.sh", "save", data="fake-terminal-key\n")
+            run("mt5-token.sh", "save", data="Bearer invalid\n", ok=False)
+            self.assertEqual(token.read_text(), "fake-terminal-key")
+            self.assertEqual(token.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(token.parent.stat().st_mode & 0o777, 0o700)
+            for args in [
+                ("check-account.sh", "--once"),
+                ("inspect-mt5.sh",),
+                ("live-mt5.sh",),
+            ]:
+                run(*args)
+                (root / "called").unlink()
+            token.chmod(0o644)
+            run("check-account.sh", "--once", ok=False)
+            self.assertFalse((root / "called").exists())
+            run("mt5-token.sh", "forget")
+            self.assertFalse(token.exists())
+            token.symlink_to(docker)
+            run("check-account.sh", "--once", ok=False)
+            run("mt5-token.sh", "forget")
+            self.assertTrue(docker.exists())

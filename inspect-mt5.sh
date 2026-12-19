@@ -3,14 +3,8 @@
 set -eu
 cd "$(dirname "$0")"
 set +x
-unset terminal_secret
-read -r -s -p "MT5 Terminal token (hidden, no Bearer prefix): " terminal_secret
-printf '\n'
-trap 'unset terminal_secret' EXIT
-if [[ -z "$terminal_secret" || "$terminal_secret" == *[[:space:]]* ]]; then
-    echo 'Expected the token alone, without spaces.' >&2
-    exit 1
-fi
+source ./mt5-token.sh
+load_terminal_token
 printf '%s' "$terminal_secret" | docker compose exec -T agent python -c '
 import asyncio, json, sys, re, logging
 import httpx

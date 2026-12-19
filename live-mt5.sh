@@ -14,10 +14,8 @@ fi
 export MT5_SECRET_PATH
 MT5_SECRET_PATH=$(mktemp "$dir/terminal.XXXXXXXX")
 trap 'rm -f "$MT5_SECRET_PATH"' EXIT
-unset terminal_secret
-read -rs -p 'New Terminal token (hidden, without Bearer): ' terminal_secret
-echo
-[[ -n "$terminal_secret" && "$terminal_secret" != *[[:space:]]* ]] || exit 1
+source ./mt5-token.sh
+load_terminal_token
 printf '%s' "$terminal_secret" > "$MT5_SECRET_PATH"
 unset terminal_secret
 dc=(docker compose -f compose.yaml -f compose.mt5.yaml)

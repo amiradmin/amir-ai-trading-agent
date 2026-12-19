@@ -4,13 +4,8 @@ set +x
 cd "$(dirname "$0")"
 if [[ ${1:-} == --once ]]; then
   shift
-  unset terminal_secret
-  read -rs -p 'MT5 Terminal token (hidden, without Bearer): ' terminal_secret
-  echo
-  if [[ -z "$terminal_secret" || "$terminal_secret" == *[[:space:]]* ]]; then
-    echo 'Enter only the Terminal token without spaces.'
-    exit 1
-  fi
+  source ./mt5-token.sh
+  load_terminal_token
   printf '%s' "$terminal_secret" | docker compose -f compose.yaml run --rm --no-deps -T agent python -B -c "$(cat feasibility.py)" --token-stdin "$@"
   exit 0
 fi
