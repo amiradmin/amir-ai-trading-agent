@@ -94,7 +94,7 @@ def match_symbol(value):
     return matches[0]
 
 
-def unit_scale(currency, balance, confirmed=False):
+def currency_scale(currency, confirmed=False):
     code = str(currency).upper().strip()
     if code in (
         "USD-¢",
@@ -111,9 +111,35 @@ def unit_scale(currency, balance, confirmed=False):
         scale = D(100) if confirmed else D(1)
     else:
         raise Unknown("Unsupported account currency. Verify USD or USD cents.")
+    return scale
+
+
+async def inspect_units(api):
+    account = await api.read("get_trading_account_info", {})
+    code = str(field(account, "currency", "account_currency")).upper().strip()
+    scale = currency_scale(code)
+    balance = number(field(account, "balance", "account_balance"))
+    lines = [f"ACCOUNT ONLY | currency={code} | raw balance={balance}"]
+    if scale == 1:
+        lines.extend(
+            [
+                f"If USD represents dollars | ${balance:.4f}",
+                f"If USD represents US cents | ${balance / 100:.4f}",
+                "UNVERIFIED | Compare with the broker's account type and real USD balance. No conversion selected.",
+            ]
+        )
+    else:
+        lines.append(
+            f"Explicit cent label | ${balance / 100:.4f} based on the reported unit."
+        )
+    return "\n".join(lines)
+
+
+def unit_scale(currency, balance, confirmed=False):
+    scale = currency_scale(currency, confirmed)
     if not D("4.75") <= balance / scale <= D("14.25"):
         raise Unknown(
-            "Balance outside the expected $4.75–$14.25 range. Verify units. Only use --cent-usd for a confirmed cent account labeled USD."
+            "Balance outside the expected $4.75–$14.25 range. Run bash check-account.sh --once --units to inspect the account label."
         )
     return scale
 
@@ -381,7 +407,7 @@ def report(s, confirmed=False, extra=None):
     return "\n".join(lines)
 
 
-async def live(token=None):
+async def live(token=None, units=False):
     import httpx
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
@@ -405,19 +431,25 @@ async def live(token=None):
         ) as (rd, wr, _):
             async with ClientSession(rd, wr) as session:
                 await session.initialize()
+                required = {"get_trading_account_info"} if units else READ
                 schemas = {}
                 cursor = None
                 for _ in range(10):
                     page = await session.list_tools(cursor=cursor)
                     schemas.update(
-                        {t.name: t.inputSchema for t in page.tools if t.name in READ}
+                        {
+                            t.name: t.inputSchema
+                            for t in page.tools
+                            if t.name in required
+                        }
                     )
                     cursor = page.nextCursor
-                    if not cursor or READ <= schemas.keys():
+                    if not cursor or required <= schemas.keys():
                         break
-                if not READ <= schemas.keys():
+                if not required <= schemas.keys():
                     raise Unknown("Missing MCP read tools")
-                return await collect(Terminal(session, schemas))
+                api = Terminal(session, schemas)
+                return await inspect_units(api) if units else await collect(api)
 
 
 def safe(e):
@@ -440,7 +472,12 @@ if __name__ == "__main__":
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--snapshot", action="store_true")
     source.add_argument("--token-stdin", action="store_true")
+    parser.add_argument("--units", action="store_true")
     args = parser.parse_args()
+    if args.units and (args.snapshot or args.cent_usd or args.extra_cents is not None):
+        parser.error(
+            "--units is a standalone diagnostic. Use it without snapshot or cost and currency overrides."
+        )
     try:
         if args.snapshot:
             s = json.load(sys.stdin)
@@ -451,7 +488,7 @@ if __name__ == "__main__":
                 raise Unknown("Wrong symbol or snapshot over five minutes old")
         else:
             token = sys.stdin.read() if args.token_stdin else None
-            s = asyncio.run(asyncio.wait_for(live(token), 45))
-        print(report(s, args.cent_usd, args.extra_cents))
+            s = asyncio.run(asyncio.wait_for(live(token, args.units), 45))
+        print(s if args.units else report(s, args.cent_usd, args.extra_cents))
     except Exception as e:
         raise SystemExit("UNVERIFIED | " + safe(e)) from None

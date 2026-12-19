@@ -56,6 +56,28 @@ class CalcTest(unittest.IsolatedAsyncioTestCase):
         self.api = Terminal(SimpleNamespace(call_tool=call), schemas)
         self.s = await collect(self.api)
 
+    async def test_units_only(self):
+        from feasibility import inspect_units
+        from unittest.mock import AsyncMock
+
+        self.calls.clear()
+        text = await inspect_units(self.api)
+        self.assertEqual(self.calls, ["get_trading_account_info"])
+        self.assertIn("$9.5000", text)
+        self.assertNotIn("SECRET", text)
+        self.api.read = AsyncMock(
+            return_value=dict(
+                account_currency="USD", account_balance="936.69", login="PRIVATE"
+            )
+        )
+        text = await inspect_units(self.api)
+        for expected in ["UNVERIFIED", "$936.6900", "$9.3669"]:
+            self.assertIn(expected, text)
+        self.assertNotIn("PRIVATE", text)
+        self.api.read = AsyncMock(return_value=dict(currency="SECRET", balance=950))
+        with self.assertRaisesRegex(Unknown, "Unsupported account currency"):
+            await inspect_units(self.api)
+
     async def test_probe_only(self):
         from unittest.mock import patch
 

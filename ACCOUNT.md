@@ -18,6 +18,10 @@ bash check-account.sh
 
 This runs a separate process inside the existing agent container. It needs no rebuild, uses the already mounted token and does not change the dashboard, alerts, positions or database. It reads the account and XAUUSD_l Market Watch snapshot, then asks MT5 to estimate margin and profit. The only tools allowed are get_trading_account_info, get_marketwatch_symbols, trade_order_calc_margin and trade_order_calc_profit. No order requests are implemented.
 
+## Check the account unit without a market quote
+
+Run `bash check-account.sh --once --units` with MT5 connected. This reads only account information and displays the currency label and raw balance. For USD it shows both possible interpretations without choosing one. Compare with the real dollar balance and account type in the broker portal. The amount alone cannot confirm the unit. This check neither validates calculator units nor changes future settings. Keep the output private.
+
 ## Read the report
 
 - Check that bid, ask and account units match the current terminal. Run only during an active session. MCP quotes may be stale. No live suitability decision is made.
