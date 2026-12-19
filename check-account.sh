@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set +x
 cd "$(dirname "$0")"
+if [[ ${1:-} == --once ]]; then
+  shift
+  unset terminal_secret
+  read -rs -p 'MT5 Terminal token (hidden, without Bearer): ' terminal_secret
+  echo
+  if [[ -z "$terminal_secret" || "$terminal_secret" == *[[:space:]]* ]]; then
+    echo 'Enter only the Terminal token without spaces.'
+    exit 1
+  fi
+  printf '%s' "$terminal_secret" | docker compose -f compose.yaml run --rm --no-deps -T agent python -B -c "$(cat feasibility.py)" --token-stdin "$@"
+  exit 0
+fi
 if [[ ${1:-} == --prepare-snapshot ]]; then
   # Local source copy only. Never replace an existing script.
   if [[ -z ${MT5_SCRIPTS:-} ]]; then

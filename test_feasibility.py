@@ -191,3 +191,43 @@ class MarketTests(unittest.IsolatedAsyncioTestCase):
                 await collect(api)
             self.assertEqual(api.read.await_count, 3)
             api.calc.assert_not_awaited()
+
+
+class LauncherTest(unittest.TestCase):
+    def test_once_uses_stdin_only(self):
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            docker = Path(tmp) / "docker"
+            docker.write_text("""#!/usr/bin/env bash
+set -eu
+[[ "$*" == "compose -f compose.yaml run --rm --no-deps -T agent python -B -c "* ]]
+[[ "$*" == *" --token-stdin --extra-cents 1" ]]
+[[ "$*" != *"fake-terminal-key"* ]]
+[[ "$(cat)" == fake-terminal-key ]]
+! env | grep -q fake-terminal-key
+""")
+            docker.chmod(0o700)
+            for token, success in [
+                ("fake-terminal-key", True),
+                ("Bearer fake-terminal-key", False),
+                ("", False),
+            ]:
+                result = subprocess.run(
+                    [
+                        "bash",
+                        str(Path(__file__).with_name("check-account.sh")),
+                        "--once",
+                        "--extra-cents",
+                        "1",
+                    ],
+                    env={**os.environ, "PATH": tmp + os.pathsep + os.environ["PATH"]},
+                    input=token + "\n",
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode == 0, success)
+                self.assertNotIn("fake-terminal-key", result.stdout + result.stderr)

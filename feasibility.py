@@ -381,15 +381,20 @@ def report(s, confirmed=False, extra=None):
     return "\n".join(lines)
 
 
-async def live():
+async def live(token=None):
     import httpx
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
 
-    path = os.getenv("MT5_TOKEN_FILE")
-    if not path:
-        raise Unknown("Run the live MCP dashboard first or use native snapshot mode.")
-    token = Path(path).read_text().strip()
+    if token is None:
+        path = os.getenv("MT5_TOKEN_FILE")
+        if not path:
+            raise Unknown(
+                "No mounted Terminal token. Run bash check-account.sh --once or start the dashboard with bash live-mt5.sh."
+            )
+        token = Path(path).read_text().strip()
+    if not token or any(c.isspace() for c in token):
+        raise Unknown("Expected a Terminal token without whitespace.")
     async with httpx.AsyncClient(
         headers={"Authorization": "Bearer " + token},
         trust_env=False,
@@ -432,7 +437,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--cent-usd", action="store_true")
     parser.add_argument("--extra-cents")
-    parser.add_argument("--snapshot", action="store_true")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--snapshot", action="store_true")
+    source.add_argument("--token-stdin", action="store_true")
     args = parser.parse_args()
     try:
         if args.snapshot:
@@ -443,7 +450,8 @@ if __name__ == "__main__":
             ):
                 raise Unknown("Wrong symbol or snapshot over five minutes old")
         else:
-            s = asyncio.run(asyncio.wait_for(live(), 45))
+            token = sys.stdin.read() if args.token_stdin else None
+            s = asyncio.run(asyncio.wait_for(live(token), 45))
         print(report(s, args.cent_usd, args.extra_cents))
     except Exception as e:
         raise SystemExit("UNVERIFIED | " + safe(e)) from None
